@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 
+// Token types
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
     Print,
     Let,
     While,
+    For,
+    To,
     Identifier(String),
     Number(i64),
     String(String),
@@ -19,12 +22,14 @@ enum Token {
     Eof,
 }
 
+// AST Node types
 #[derive(Debug, Clone)]
 enum Stmt {
     Print(Expr),
     Let(String, Expr),
     Assign(String, Expr),
     While(Expr, Vec<Stmt>),
+    For(String, Expr, Expr, Vec<Stmt>), // for var = start to end { body }
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +48,7 @@ enum BinOp {
     Greater,
 }
 
+// Lexer
 struct Lexer {
     input: Vec<char>,
     pos: usize,
@@ -79,7 +85,7 @@ impl Lexer {
     }
 
     fn read_string(&mut self) -> String {
-        self.advance();
+        self.advance(); // skip opening quote
         let mut s = String::new();
         while let Some(c) = self.current() {
             if c == '"' {
@@ -131,6 +137,8 @@ impl Lexer {
                     "print" => Token::Print,
                     "let" => Token::Let,
                     "while" => Token::While,
+                    "for" => Token::For,
+                    "to" => Token::To,
                     _ => Token::Identifier(id),
                 }
             }
@@ -171,6 +179,7 @@ impl Lexer {
     }
 }
 
+// Parser
 struct Parser {
     lexer: Lexer,
     current: Token,
@@ -240,6 +249,29 @@ impl Parser {
                 self.advance();
                 Stmt::While(cond, body)
             }
+            Token::For => {
+                self.advance();
+                if let Token::Identifier(var) = &self.current {
+                    let var = var.clone();
+                    self.advance();
+                    assert_eq!(self.current, Token::Equal);
+                    self.advance();
+                    let start = self.parse_expr();
+                    assert_eq!(self.current, Token::To);
+                    self.advance();
+                    let end = self.parse_expr();
+                    assert_eq!(self.current, Token::LeftBrace);
+                    self.advance();
+                    let mut body = Vec::new();
+                    while self.current != Token::RightBrace {
+                        body.push(self.parse_stmt());
+                    }
+                    self.advance();
+                    Stmt::For(var, start, end, body)
+                } else {
+                    panic!("Expected identifier after for");
+                }
+            }
             _ => panic!("Unexpected token: {:?}", self.current),
         }
     }
@@ -285,6 +317,7 @@ impl Parser {
     }
 }
 
+// Code Generator
 struct CodeGen {
     output: String,
     vars: HashMap<String, i64>,
@@ -321,7 +354,7 @@ impl CodeGen {
         self.emit("_start:");
         self.emit("    push rbp");
         self.emit("    mov rbp, rsp");
-        self.emit("    sub rsp, 1024");
+        self.emit("    sub rsp, 2048");
 
         for stmt in stmts {
             self.gen_stmt(stmt);
@@ -330,9 +363,58 @@ impl CodeGen {
         self.emit("    mov rax, 60");
         self.emit("    xor rdi, rdi");
         self.emit("    syscall");
-
-        self.emit("\nsection .data");
         
+        // Add print_number function (still in .text section)
+        self.emit("");
+        self.emit("print_number:");
+        self.emit("    push rax");
+        self.emit("    push rbx");
+        self.emit("    push rcx");
+        self.emit("    push rdx");
+        self.emit("    mov rbx, rax");
+        self.emit("    test rbx, rbx");
+        self.emit("    jnz .not_zero");
+        self.emit("    mov byte [num_buffer], '0'");
+        self.emit("    mov byte [num_buffer+1], 10");
+        self.emit("    mov rax, 1");
+        self.emit("    mov rdi, 1");
+        self.emit("    mov rsi, num_buffer");
+        self.emit("    mov rdx, 2");
+        self.emit("    syscall");
+        self.emit("    jmp .done");
+        self.emit(".not_zero:");
+        self.emit("    mov rcx, num_buffer");
+        self.emit("    add rcx, 19");
+        self.emit("    mov byte [rcx], 10");
+        self.emit("    dec rcx");
+        self.emit("    mov rax, rbx");
+        self.emit(".extract:");
+        self.emit("    mov rdx, 0");
+        self.emit("    mov rbx, 10");
+        self.emit("    div rbx");
+        self.emit("    add dl, 48");
+        self.emit("    mov [rcx], dl");
+        self.emit("    dec rcx");
+        self.emit("    cmp rax, 0");
+        self.emit("    jne .extract");
+        self.emit("    inc rcx");
+        self.emit("    mov rax, 1");
+        self.emit("    mov rdi, 1");
+        self.emit("    mov rsi, rcx");
+        self.emit("    mov rdx, num_buffer");
+        self.emit("    add rdx, 20");
+        self.emit("    sub rdx, rcx");
+        self.emit("    syscall");
+        self.emit(".done:");
+        self.emit("    pop rdx");
+        self.emit("    pop rcx");
+        self.emit("    pop rbx");
+        self.emit("    pop rax");
+        self.emit("    ret");
+
+        // NOW emit data section (after all code)
+        self.emit("");
+        self.emit("section .data");
         self.emit("    num_buffer times 20 db 0");
         
         if !self.strings.is_empty() {
@@ -351,22 +433,26 @@ impl CodeGen {
                 self.gen_expr(expr.clone());
                 match expr {
                     Expr::String(_) => {
+                        // String - calculate length by finding null terminator
                         self.emit("    pop rsi");
+                        self.emit("    mov rdi, rsi");
+                        self.emit("    xor rcx, rcx");
+                        self.emit(".strlen_loop:");
+                        self.emit("    cmp byte [rdi], 0");
+                        self.emit("    je .strlen_done");
+                        self.emit("    inc rdi");
+                        self.emit("    inc rcx");
+                        self.emit("    jmp .strlen_loop");
+                        self.emit(".strlen_done:");
+                        self.emit("    mov rdx, rcx");
                         self.emit("    mov rax, 1");
                         self.emit("    mov rdi, 1");
-                        self.emit("    mov rdx, 100");
                         self.emit("    syscall");
                     }
                     _ => {
+                        // Number - proper multi-digit print
                         self.emit("    pop rax");
-                        self.emit("    add rax, '0'");
-                        self.emit("    mov [num_buffer], al");
-                        self.emit("    mov byte [num_buffer+1], 10");
-                        self.emit("    mov rax, 1");
-                        self.emit("    mov rdi, 1");
-                        self.emit("    mov rsi, num_buffer");
-                        self.emit("    mov rdx, 2");
-                        self.emit("    syscall");
+                        self.emit("    call print_number");
                     }
                 }
             }
@@ -394,6 +480,61 @@ impl CodeGen {
                 }
                 self.emit(&format!("    jmp {}", start));
                 self.emit(&format!("{}:", end));
+            }
+            Stmt::For(var, start_expr, end_expr, body) => {
+                // for i = start to end { body }
+                // Translates to:
+                // let i = start;
+                // while i <= end {
+                //     body;
+                //     i = i + 1;
+                // }
+                
+                // Initialize loop variable
+                self.gen_expr(start_expr);
+                if !self.vars.contains_key(&var) {
+                    self.var_offset -= 8;
+                    self.vars.insert(var.clone(), self.var_offset);
+                }
+                let var_offset = *self.vars.get(&var).unwrap();
+                self.emit(&format!("    pop qword [rbp{}]", var_offset));
+                
+                // Store end value in a temp var
+                self.gen_expr(end_expr);
+                self.var_offset -= 8;
+                let end_offset = self.var_offset;
+                self.emit(&format!("    pop qword [rbp{}]", end_offset));
+                
+                let start = self.gen_label();
+                let end_label = self.gen_label();
+                
+                self.emit(&format!("{}:", start));
+                // Check if i <= end
+                self.emit(&format!("    push qword [rbp{}]", var_offset));
+                self.emit(&format!("    push qword [rbp{}]", end_offset));
+                self.emit("    pop rbx");
+                self.emit("    pop rax");
+                self.emit("    cmp rax, rbx");
+                self.emit("    setle al");
+                self.emit("    movzx rax, al");
+                self.emit("    test rax, rax");
+                self.emit(&format!("    jz {}", end_label));
+                
+                // Execute body
+                for stmt in body {
+                    self.gen_stmt(stmt);
+                }
+                
+                // Increment i
+                self.emit(&format!("    push qword [rbp{}]", var_offset));
+                self.emit("    push 1");
+                self.emit("    pop rbx");
+                self.emit("    pop rax");
+                self.emit("    add rax, rbx");
+                self.emit(&format!("    mov qword [rbp{}], rax", var_offset));
+                
+                self.emit(&format!("    jmp {}", start));
+                self.emit(&format!("{}:", end_label));
             }
         }
     }
@@ -443,12 +584,15 @@ fn main() {
     if args.len() < 2 {
         eprintln!("Usage: {} <input.txt>", args[0]);
         eprintln!("\nExample program:");
+        eprintln!("for i = 0 to 10 {{");
+        eprintln!("    print i;");
+        eprintln!("}}");
+        eprintln!("\nOr with while:");
         eprintln!("let x = 0;");
         eprintln!("while x < 5 {{");
         eprintln!("    print x;");
         eprintln!("    x = x + 1;");
         eprintln!("}}");
-        eprintln!("print \"Done!\";");
         std::process::exit(1);
     }
     
@@ -463,4 +607,5 @@ fn main() {
     let asm = codegen.compile(ast);
     
     print!("{}", asm);
+    
 }
