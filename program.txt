@@ -1,4 +1,33 @@
-for i = 1 to 100 {
-    print i;
+// Equality
+let x = 5;
+if x == 5 {
+    print "Equal!";
 }
-print "Done!";
+
+// Inequality
+if x != 10 {
+    print "Not equal!";
+}
+
+// Logical AND
+let a = 1;
+let b = 1;
+if a == 1 && b == 1 {
+    print "Both true!";
+}
+
+// Logical OR
+if x == 5 || x == 10 {
+    print "x is 5 or 10";
+}
+
+// NOT operator
+let flag = 0;
+if !flag {
+    print "Flag is false!";
+}
+
+// Complex expression
+if (x > 3 && x < 10) || x == 100 {
+    print "Complex logic works!";
+}
