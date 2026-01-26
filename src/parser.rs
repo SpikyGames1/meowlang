@@ -48,6 +48,25 @@ impl Parser {
                     panic!("Expected identifier after let");
                 }
             }
+            Token::Const => {
+                self.advance();
+
+                let name = if let Token::Identifier(name) = &self.current {
+                    name.clone()
+                } else {
+                    panic!("Expected identifier after const");
+                };
+                self.advance();
+
+    assert_eq!(self.current, Token::Equal);
+    self.advance();
+
+    let expr = self.parse_expr();
+    assert_eq!(self.current, Token::Semicolon);
+    self.advance();
+
+    Stmt::Const(name, expr)
+}
             Token::Identifier(name) => {
                 let name = name.clone();
                 self.advance();

@@ -11,6 +11,7 @@ pub enum Token {
     Identifier(String),
     Number(i64),
     String(String),
+    Const,
     Equal,
     EqualEqual,
     NotEqual,
@@ -169,6 +170,7 @@ impl Lexer {
                 match id.as_str() {
                     "print" => Token::Print,
                     "let" => Token::Let,
+                    "const" => Token::Const,
                     "while" => Token::While,
                     "for" => Token::For,
                     "to" => Token::To,

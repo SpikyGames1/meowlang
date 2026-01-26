@@ -3,6 +3,7 @@
 pub enum Stmt {
     Print(Expr),
     Let(String, Expr),
+    Const(String, Expr),
     Assign(String, Expr),
     While(Expr, Vec<Stmt>),
     For(String, Expr, Expr, Vec<Stmt>),

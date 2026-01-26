@@ -4,6 +4,7 @@ use std::collections::HashMap;
 pub struct CodeGen {
     output: String,
     vars: HashMap<String, i64>,
+    consts: HashMap<String, i64>,
     var_offset: i64,
     label_counter: usize,
     strings: Vec<String>,
@@ -14,6 +15,7 @@ impl CodeGen {
         CodeGen {
             output: String::new(),
             vars: HashMap::new(),
+            consts: HashMap::new(),
             var_offset: 0,
             label_counter: 0,
             strings: Vec::new(),
@@ -95,7 +97,18 @@ impl CodeGen {
         self.emit("    pop rax");
         self.emit("    ret");
 
-        // NOW emit data section (after all code)
+        // NOW emit data sections (after all code)
+        self.emit("");
+        self.emit("section .rodata");
+        
+        // Emit constants in read-only data section
+        if !self.consts.is_empty() {
+            let consts = self.consts.clone();
+            for (name, value) in consts.iter() {
+                self.emit(&format!("    const_{}: dq {}", name, value));
+            }
+        }
+        
         self.emit("");
         self.emit("section .data");
         self.emit("    num_buffer times 20 db 0");
@@ -145,7 +158,16 @@ impl CodeGen {
                 self.vars.insert(name, self.var_offset);
                 self.emit(&format!("    pop qword [rbp{}]", self.var_offset));
             }
+            Stmt::Const(name, expr) => {
+                // Evaluate the constant expression at compile time
+                let value = self.eval_const_expr(&expr);
+                self.consts.insert(name, value);
+            }
             Stmt::Assign(name, expr) => {
+                if self.consts.contains_key(&name) {
+                    panic!("Cannot assign to constant '{}'", name);
+                }
+                
                 self.gen_expr(expr);
                 let offset = self.vars.get(&name).expect("Undefined variable");
                 self.emit(&format!("    pop qword [rbp{}]", offset));
@@ -251,8 +273,13 @@ impl CodeGen {
                 self.emit(&format!("    push str{}", idx));
             }
             Expr::Var(name) => {
-                let offset = self.vars.get(&name).expect("Undefined variable");
-                self.emit(&format!("    push qword [rbp{}]", offset));
+                if let Some(offset) = self.vars.get(&name) {
+                    self.emit(&format!("    push qword [rbp{}]", offset));
+                } else if self.consts.contains_key(&name) {
+                    self.emit(&format!("    push qword [const_{}]", name));
+                } else {
+                    panic!("Undefined variable '{}'", name);
+                }
             }
             Expr::Binary(left, op, right) => {
                 self.gen_expr(*left);
@@ -318,6 +345,48 @@ impl CodeGen {
                 }
                 self.emit("    push rax");
             }
+        }
+    }
+
+    // Evaluate constant expressions at compile time
+    fn eval_const_expr(&self, expr: &Expr) -> i64 {
+        match expr {
+            Expr::Number(n) => *n,
+            Expr::Var(name) => {
+                if let Some(value) = self.consts.get(name) {
+                    *value
+                } else {
+                    panic!("Constant '{}' references undefined or non-constant variable", name);
+                }
+            }
+            Expr::Binary(left, op, right) => {
+                let left_val = self.eval_const_expr(left);
+                let right_val = self.eval_const_expr(right);
+                match op {
+                    BinOp::Add => left_val + right_val,
+                    BinOp::Sub => left_val - right_val,
+                    BinOp::Mul => left_val * right_val,
+                    BinOp::Div => {
+                        if right_val == 0 {
+                            panic!("Division by zero in constant expression");
+                        }
+                        left_val / right_val
+                    }
+                    BinOp::Less => if left_val < right_val { 1 } else { 0 },
+                    BinOp::Greater => if left_val > right_val { 1 } else { 0 },
+                    BinOp::Equal => if left_val == right_val { 1 } else { 0 },
+                    BinOp::NotEqual => if left_val != right_val { 1 } else { 0 },
+                    BinOp::And => if left_val != 0 && right_val != 0 { 1 } else { 0 },
+                    BinOp::Or => if left_val != 0 || right_val != 0 { 1 } else { 0 },
+                }
+            }
+            Expr::Unary(op, expr) => {
+                let val = self.eval_const_expr(expr);
+                match op {
+                    UnaryOp::Not => if val == 0 { 1 } else { 0 },
+                }
+            }
+            Expr::String(_) => panic!("Strings cannot be used in constant expressions"),
         }
     }
 }
