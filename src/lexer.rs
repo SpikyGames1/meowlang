@@ -8,10 +8,21 @@ pub enum Token {
     To,
     If,
     Else,
-    Identifier(String),
-    Number(i64),
-    String(String),
     Const,
+    As,
+    // Type keywords
+    TypeInt,
+    TypeFloat,
+    TypeBool,
+    TypeString,
+    // Literals
+    Identifier(String),
+    IntLiteral(i64),
+    FloatLiteral(f64),
+    StringLiteral(String),
+    True,
+    False,
+    // Operators
     Equal,
     EqualEqual,
     NotEqual,
@@ -19,15 +30,20 @@ pub enum Token {
     Minus,
     Star,
     Slash,
+    Percent,
     Less,
     Greater,
+    LessEq,
+    GreaterEq,
     And,
     Or,
     Not,
+    // Delimiters
     LeftParen,
     RightParen,
     LeftBrace,
     RightBrace,
+    Colon,
     Semicolon,
     Eof,
 }
@@ -132,17 +148,33 @@ impl Lexer {
         s
     }
 
-    fn read_number(&mut self) -> i64 {
+    fn read_number(&mut self) -> Token {
         let mut num = String::new();
+        let mut is_float = false;
+        
         while let Some(c) = self.current() {
             if c.is_numeric() {
                 num.push(c);
                 self.advance();
+            } else if c == '.' && !is_float {
+                // Check if next character is a digit
+                if self.pos + 1 < self.input.len() && self.input[self.pos + 1].is_numeric() {
+                    is_float = true;
+                    num.push(c);
+                    self.advance();
+                } else {
+                    break;
+                }
             } else {
                 break;
             }
         }
-        num.parse().unwrap()
+        
+        if is_float {
+            Token::FloatLiteral(num.parse().unwrap())
+        } else {
+            Token::IntLiteral(num.parse().unwrap())
+        }
     }
 
     fn read_identifier(&mut self) -> String {
@@ -163,8 +195,8 @@ impl Lexer {
 
         match self.current() {
             None => Token::Eof,
-            Some('"') => Token::String(self.read_string()),
-            Some(c) if c.is_numeric() => Token::Number(self.read_number()),
+            Some('"') => Token::StringLiteral(self.read_string()),
+            Some(c) if c.is_numeric() => self.read_number(),
             Some(c) if c.is_alphabetic() => {
                 let id = self.read_identifier();
                 match id.as_str() {
@@ -176,6 +208,13 @@ impl Lexer {
                     "to" => Token::To,
                     "if" => Token::If,
                     "else" => Token::Else,
+                    "as" => Token::As,
+                    "int" => Token::TypeInt,
+                    "float" => Token::TypeFloat,
+                    "bool" => Token::TypeBool,
+                    "string" => Token::TypeString,
+                    "true" => Token::True,
+                    "false" => Token::False,
                     _ => Token::Identifier(id),
                 }
             }
@@ -215,6 +254,24 @@ impl Lexer {
                     panic!("Unexpected character: | (did you mean ||?)");
                 }
             }
+            Some('<') => {
+                self.advance();
+                if self.current() == Some('=') {
+                    self.advance();
+                    Token::LessEq
+                } else {
+                    Token::Less
+                }
+            }
+            Some('>') => {
+                self.advance();
+                if self.current() == Some('=') {
+                    self.advance();
+                    Token::GreaterEq
+                } else {
+                    Token::Greater
+                }
+            }
             Some('+') => {
                 self.advance();
                 Token::Plus
@@ -231,13 +288,9 @@ impl Lexer {
                 self.advance();
                 Token::Slash
             }
-            Some('<') => {
+            Some('%') => {
                 self.advance();
-                Token::Less
-            }
-            Some('>') => {
-                self.advance();
-                Token::Greater
+                Token::Percent
             }
             Some('(') => {
                 self.advance();
@@ -254,6 +307,10 @@ impl Lexer {
             Some('}') => {
                 self.advance();
                 Token::RightBrace
+            }
+            Some(':') => {
+                self.advance();
+                Token::Colon
             }
             Some(';') => {
                 self.advance();

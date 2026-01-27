@@ -1,22 +1,35 @@
+// Type system
+#[derive(Debug, Clone, PartialEq)]
+pub enum Type {
+    Int,
+    Float,
+    Bool,
+    String,
+    Void,
+}
+
 // AST Node types
 #[derive(Debug, Clone)]
 pub enum Stmt {
     Print(Expr),
-    Let(String, Expr),
-    Const(String, Expr),
+    Let(String, Option<Type>, Expr),  // let x: int = 5;
+    Const(String, Option<Type>, Expr), // const x: int = 5;
     Assign(String, Expr),
     While(Expr, Vec<Stmt>),
     For(String, Expr, Expr, Vec<Stmt>),
-    If(Expr, Vec<Stmt>, Option<Vec<Stmt>>), // if condition { body } else { else_body }
+    If(Expr, Vec<Stmt>, Option<Vec<Stmt>>),
 }
 
 #[derive(Debug, Clone)]
 pub enum Expr {
-    Number(i64),
+    Int(i64),
+    Float(f64),
+    Bool(bool),
     String(String),
     Var(String),
     Binary(Box<Expr>, BinOp, Box<Expr>),
     Unary(UnaryOp, Box<Expr>),
+    Cast(Box<Expr>, Type), // Type casting: x as float
 }
 
 #[derive(Debug, Clone)]
@@ -25,8 +38,11 @@ pub enum BinOp {
     Sub,
     Mul,
     Div,
+    Mod,
     Less,
     Greater,
+    LessEq,
+    GreaterEq,
     Equal,
     NotEqual,
     And,
@@ -36,4 +52,5 @@ pub enum BinOp {
 #[derive(Debug, Clone)]
 pub enum UnaryOp {
     Not,
+    Neg,
 }

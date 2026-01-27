@@ -1,4 +1,4 @@
-use crate::ast::{BinOp, Expr, Stmt, UnaryOp};
+use crate::ast::{BinOp, Expr, Stmt, Type, UnaryOp};
 use crate::lexer::{Lexer, Token};
 
 pub struct Parser {
@@ -14,6 +14,28 @@ impl Parser {
 
     fn advance(&mut self) {
         self.current = self.lexer.next_token();
+    }
+
+    fn parse_type(&mut self) -> Type {
+        match &self.current {
+            Token::TypeInt => {
+                self.advance();
+                Type::Int
+            }
+            Token::TypeFloat => {
+                self.advance();
+                Type::Float
+            }
+            Token::TypeBool => {
+                self.advance();
+                Type::Bool
+            }
+            Token::TypeString => {
+                self.advance();
+                Type::String
+            }
+            _ => panic!("Expected type annotation, got {:?}", self.current),
+        }
     }
 
     pub fn parse(&mut self) -> Vec<Stmt> {
@@ -38,12 +60,21 @@ impl Parser {
                 if let Token::Identifier(name) = &self.current {
                     let name = name.clone();
                     self.advance();
+                    
+                    // Optional type annotation
+                    let type_annotation = if self.current == Token::Colon {
+                        self.advance();
+                        Some(self.parse_type())
+                    } else {
+                        None
+                    };
+                    
                     assert_eq!(self.current, Token::Equal);
                     self.advance();
                     let expr = self.parse_expr();
                     assert_eq!(self.current, Token::Semicolon);
                     self.advance();
-                    Stmt::Let(name, expr)
+                    Stmt::Let(name, type_annotation, expr)
                 } else {
                     panic!("Expected identifier after let");
                 }
@@ -58,15 +89,23 @@ impl Parser {
                 };
                 self.advance();
 
-    assert_eq!(self.current, Token::Equal);
-    self.advance();
+                // Optional type annotation
+                let type_annotation = if self.current == Token::Colon {
+                    self.advance();
+                    Some(self.parse_type())
+                } else {
+                    None
+                };
 
-    let expr = self.parse_expr();
-    assert_eq!(self.current, Token::Semicolon);
-    self.advance();
+                assert_eq!(self.current, Token::Equal);
+                self.advance();
 
-    Stmt::Const(name, expr)
-}
+                let expr = self.parse_expr();
+                assert_eq!(self.current, Token::Semicolon);
+                self.advance();
+
+                Stmt::Const(name, type_annotation, expr)
+            }
             Token::Identifier(name) => {
                 let name = name.clone();
                 self.advance();
@@ -196,6 +235,8 @@ impl Parser {
             let op = match &self.current {
                 Token::Less => BinOp::Less,
                 Token::Greater => BinOp::Greater,
+                Token::LessEq => BinOp::LessEq,
+                Token::GreaterEq => BinOp::GreaterEq,
                 _ => break,
             };
             self.advance();
@@ -230,6 +271,7 @@ impl Parser {
             let op = match &self.current {
                 Token::Star => BinOp::Mul,
                 Token::Slash => BinOp::Div,
+                Token::Percent => BinOp::Mod,
                 _ => break,
             };
             self.advance();
@@ -246,20 +288,51 @@ impl Parser {
             let expr = self.parse_unary();
             return Expr::Unary(UnaryOp::Not, Box::new(expr));
         }
-        self.parse_primary()
+        if self.current == Token::Minus {
+            self.advance();
+            let expr = self.parse_unary();
+            return Expr::Unary(UnaryOp::Neg, Box::new(expr));
+        }
+        self.parse_cast()
+    }
+
+    fn parse_cast(&mut self) -> Expr {
+        let mut expr = self.parse_primary();
+        
+        // Handle type casting: expr as type
+        if self.current == Token::As {
+            self.advance();
+            let target_type = self.parse_type();
+            expr = Expr::Cast(Box::new(expr), target_type);
+        }
+        
+        expr
     }
 
 fn parse_primary(&mut self) -> Expr {
     match &self.current.clone() {
-        Token::Number(n) => {
+        Token::IntLiteral(n) => {
             let n = *n;
             self.advance();
-            Expr::Number(n)
+            Expr::Int(n)
         }
-        Token::String(s) => {
+        Token::FloatLiteral(f) => {
+            let f = *f;
+            self.advance();
+            Expr::Float(f)
+        }
+        Token::StringLiteral(s) => {
             let s = s.clone();
             self.advance();
             Expr::String(s)
+        }
+        Token::True => {
+            self.advance();
+            Expr::Bool(true)
+        }
+        Token::False => {
+            self.advance();
+            Expr::Bool(false)
         }
         Token::Identifier(name) => {
             let name = name.clone();
